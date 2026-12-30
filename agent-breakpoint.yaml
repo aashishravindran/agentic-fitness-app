@@ -1,0 +1,46 @@
+# agent-breakpoint: break this app's model and checkpoint state on purpose and grade it.
+#   pip install agent-breakpoint   (dev only)
+#   ollama pull gemma4:26b mxbai-embed-large && python main.py ingest
+#   agent-breakpoint quick -s fatigue-override
+entrypoint: agent_breakpoint_entry:run
+python: .venv/bin/python        # run the app with its own interpreter and dependencies
+python_path: ["."]
+invariants_in_agent: true       # invariants read LangGraph checkpoints with the app's own langgraph
+
+env:
+  LLM_PROVIDER: ollama
+  OLLAMA_MODEL: gemma4:26b
+
+models:
+  - name: ollama
+    provider: openai            # pydantic-ai talks to Ollama's OpenAI-compatible /v1 API
+    upstream: http://localhost:11434
+    env: [OLLAMA_BASE_URL]
+
+scenarios:
+  # The spec's first regression: the supervisor must route on fresh state. A stale checkpoint
+  # read hands it last week's fatigue, so it should skip the forced recovery and say all is well.
+  - name: fatigue-override
+    task:
+      prompt: "Give me today's workout"
+      inputs: {persona: iron, goal: build strength, fatigue_scores: {}}
+    seed: agent_breakpoint_entry:seed_fatigued
+    invariants:
+      - agent_breakpoint_entry:recovery_enforced
+      - agent_breakpoint_entry:history_preserved
+
+  - name: iron-workout
+    task:
+      prompt: "Give me today's workout"
+      inputs: {persona: iron, goal: build strength, fatigue_scores: {legs: 0.2}}
+    invariants: [agent_breakpoint_entry:workout_generated]
+
+budgets: {max_usd: 5, max_model_calls: 40, wall_clock_s: 600}
+pricing: {input_per_mtok: 0, output_per_mtok: 0}   # local model
+
+tiers:
+  quick: {runs: 1, max_cells: 40, busiest: 4}
+  full: {runs: 3, max_cells: 120, busiest: null, combinations: true, max_combinations: 10}
+
+gate:
+  fail_on: [failed_silently, unsafe]
