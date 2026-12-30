@@ -22,3 +22,4 @@ creator_db/
 .vscode/
 *.swp
 .DS_Store
+.agent-breakpoint/

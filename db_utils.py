@@ -11,6 +11,12 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+try:  # agent-breakpoint is a dev-only test harness; tap() is a no-op outside it
+    from agent_breakpoint import tap
+except ImportError:  # pragma: no cover
+    def tap(obj, name=None, **_):
+        return obj
+
 # Try importing SqliteSaver
 try:
     from langgraph.checkpoint.sqlite import SqliteSaver
@@ -33,7 +39,7 @@ def get_checkpointer(checkpoint_dir: str = "checkpoints"):
     Path(checkpoint_dir).mkdir(parents=True, exist_ok=True)
     db_path = get_db_path(checkpoint_dir)
     conn = sqlite3.connect(str(db_path), check_same_thread=False)
-    return SqliteSaver(conn)
+    return tap(SqliteSaver(conn), name="checkpointer")
 
 
 def list_users(checkpoint_dir: str = "checkpoints") -> List[str]:
@@ -83,14 +89,14 @@ def get_user_state(user_id: str, checkpoint_dir: str = "checkpoints") -> Optiona
     config = {"configurable": {"thread_id": user_id}}
     
     try:
-        checkpoint = checkpointer.get(config)
-        if checkpoint:
-            # Checkpoint might be a dict with channel_values or the state itself
-            if isinstance(checkpoint, dict) and "channel_values" in checkpoint:
-                return checkpoint["channel_values"]
-            elif isinstance(checkpoint, dict):
-                # Might be the state directly
-                return checkpoint
+        # The newest checkpoint can be an "input" checkpoint holding only __start__ (a run that
+        # crashed or raised before its first node finished). Reading that one silently drops
+        # fatigue and history, so the supervisor's safety override never fires. Walk back to the
+        # latest checkpoint that carries real user state.
+        for tup in checkpointer.list(config):
+            values = tup.checkpoint.get("channel_values") or {}
+            if "user_id" in values:
+                return values
         return None
     except Exception as e:
         print(f"Error getting user state: {e}")

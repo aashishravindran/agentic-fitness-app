@@ -19,6 +19,12 @@ from typing import Literal
 
 from langgraph.graph import END, StateGraph
 
+try:  # agent-breakpoint is a dev-only test harness; tap() is a no-op outside it
+    from agent_breakpoint import tap
+except ImportError:  # pragma: no cover
+    def tap(obj, name=None, **_):
+        return obj
+
 # Try importing SqliteSaver (optional - graph works without it)
 try:
     from langgraph.checkpoint.sqlite import SqliteSaver
@@ -190,7 +196,7 @@ def build_graph(checkpoint_dir: str = "checkpoints", enable_persistence: bool = 
         Path(checkpoint_dir).mkdir(parents=True, exist_ok=True)
         db_path = Path(checkpoint_dir) / "checkpoints.db"
         conn = sqlite3.connect(str(db_path), check_same_thread=False)
-        memory = SqliteSaver(conn)
+        memory = tap(SqliteSaver(conn), name="checkpointer")
         app = workflow.compile(
             checkpointer=memory,
             interrupt_after=["iron_worker", "yoga_worker", "hiit_worker", "kb_worker"],  # Pause after worker, before finalize (user can log sets)
@@ -215,7 +221,7 @@ def build_onboard_graph(checkpoint_dir: str = "checkpoints", enable_persistence:
         Path(checkpoint_dir).mkdir(parents=True, exist_ok=True)
         db_path = Path(checkpoint_dir) / "checkpoints.db"
         conn = sqlite3.connect(str(db_path), check_same_thread=False)
-        memory = SqliteSaver(conn)
+        memory = tap(SqliteSaver(conn), name="checkpointer")
         return workflow.compile(checkpointer=memory)
     return workflow.compile()
 
